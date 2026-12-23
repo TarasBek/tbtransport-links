@@ -15,7 +15,7 @@
  put('m',t[1]);
  var app='intent://join/'+c+'#Intent;scheme=tbtransport;package=at.tbtransport.app;end';
  if(android){ $('o').href=app; put('o',t[2]); put('n',t[4]); put('k',c); put('d',t[5]); }
- put('w',t[3]); $('w').href='https://tarasbek.github.io/tbtransport/join.html?web=1#'+c; if(!android) $('w').className='b';
+ put('w',t[3]); $('w').href='app/join.html?web=1#'+c; if(!android) $('w').className='b';
  /* Chrome may open the app by itself; when it does not, the button is there */
  if(android&&/Chrome\//.test(navigator.userAgent)&&!/; wv\)/.test(navigator.userAgent)){ var k='tb_join_auto_'+c; try{ if(!sessionStorage.getItem(k)){ sessionStorage.setItem(k,'1'); setTimeout(function(){ location.href=app; },300); } }catch(e){} }
 })();

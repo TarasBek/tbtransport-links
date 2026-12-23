@@ -1,0 +1,68 @@
+name: Site and app on tbtransport.online
+# The site lies in this repository; the app (/app) is built from TarasBek/tbtransport, branch main.
+# Looks for a new app version every 15 minutes, or at once with «Run workflow».
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: pages
+  cancel-in-progress: false
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: site
+      - uses: actions/checkout@v4
+        with:
+          repository: TarasBek/tbtransport
+          ref: main
+          path: app
+      - id: new
+        name: Is there anything new?
+        run: |
+          V="$(git -C app rev-parse HEAD | cut -c1-8)"
+          NOW="$(curl -fsSL "https://tbtransport.online/app/version.txt?t=$(date +%s)" || true)"
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = schedule ] && [ "$V" = "$NOW" ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v4
+        if: steps.new.outputs.go == 'yes'
+        with:
+          node-version: 20
+      - name: Build the app
+        if: steps.new.outputs.go == 'yes'
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+          V="${{ steps.new.outputs.v }}"
+          sed -i "s#src=\"shim.js\"#src=\"shim.js?v=$V\"#; s#src=\"config.js\"#src=\"config.js?v=$V\"#" www/*.html
+          printf '%s' "$V" > www/version.txt
+          grep -c "shim.js?v=$V" www/status.html
+      - name: Put both together
+        if: steps.new.outputs.go == 'yes'
+        run: |
+          mkdir out && cp -r site/. out/ && rm -rf out/.git out/.github out/README.md
+          cp -r app/www out/app
+          test -s out/index.html && test -s out/app/index.html && test -s out/app/shim.js
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.new.outputs.go == 'yes'
+        with:
+          path: out
+      - name: Wait until GitHub registers the upload
+        if: steps.new.outputs.go == 'yes'
+        run: sleep 20
+      - id: deploy
+        if: steps.new.outputs.go == 'yes'
+        uses: actions/deploy-pages@v4
