@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <script>
+/* invite link ?ref=…: kept for the app on this site (/app/), it tells the server who invited the new account */
+try{var rf=new URLSearchParams(location.search).get('ref');if(rf&&/^[0-9a-f]{8}$/.test(rf))localStorage.setItem('tb_ref',rf);}catch(e){}
 /* a dispatcher's link (/?s=CODE): show the live status page from the app instead of this site */
 (function(){var q=new URLSearchParams(location.search),k=q.get('s')?'s':q.get('u')?'u':'';if(!k)return;
  var d=document.documentElement;d.className='st';document.title='TB Transport';
