@@ -1,12 +1,18 @@
 name: Site and app on tbtransport.online
 # The site lies in this repository; the app (/app) is built from TarasBek/tbtransport, branch main.
-# Looks for a new app version every 15 minutes, or at once with «Run workflow».
+# It takes only a version that passed its checks: the one TarasBek/tbtransport names when it starts this workflow,
+# otherwise the one that is live on tarasbek.github.io/tbtransport (version.txt). Looks every 15 minutes, or at once
+# with «Run workflow».
 on:
   push:
     branches: [main]
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      version:
+        description: Commit of the app that passed its checks (empty = the one that is live)
+        required: false
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -28,7 +34,16 @@ jobs:
         with:
           repository: TarasBek/tbtransport
           ref: main
+          fetch-depth: 0
           path: app
+      - name: Take the version that passed its checks
+        env:
+          WANTED: ${{ inputs.version }}
+        run: |
+          V="${WANTED:-$(curl -fsSL "https://tarasbek.github.io/tbtransport/version.txt?t=$(date +%s)")}"
+          echo "$V" | grep -Eq '^[0-9a-f]{8,40}$'
+          git -C app merge-base --is-ancestor "$V" origin/main
+          git -C app checkout -q --detach "$V"
       - id: new
         name: Is there anything new?
         run: |
