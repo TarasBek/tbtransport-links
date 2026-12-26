@@ -47,15 +47,15 @@ jobs:
           npm ci
           npm run build
           V="${{ steps.new.outputs.v }}"
-          sed -i "s#src=\"shim.js\"#src=\"shim.js?v=$V\"#; s#src=\"config.js\"#src=\"config.js?v=$V\"#" www/*.html
+          sed -i "s#src=\"config.js\"#src=\"config.js?v=$V\"#" www/*.html
           printf '%s' "$V" > www/version.txt
-          grep -c "shim.js?v=$V" www/status.html
+          grep -c "tb-version\" content=\"$V\"" www/index.html
       - name: Put both together
         if: steps.new.outputs.go == 'yes'
         run: |
           mkdir out && cp -r site/. out/ && rm -rf out/.git out/.github out/README.md
           cp -r app/www out/app
-          test -s out/index.html && test -s out/app/index.html && test -s out/app/shim.js
+          test -s out/index.html && test -s out/app/index.html && test -s out/app/status.html
       - uses: actions/upload-pages-artifact@v3
         if: steps.new.outputs.go == 'yes'
         with:
