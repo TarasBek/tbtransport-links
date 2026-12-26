@@ -39,7 +39,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.new.outputs.go == 'yes'
         with:
-          node-version: 20
+          node-version: 22
       - name: Build the app
         if: steps.new.outputs.go == 'yes'
         working-directory: app
