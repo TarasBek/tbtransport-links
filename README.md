@@ -1,6 +1,6 @@
 # tbtransport.online
 
-- `/` – сайт про застосунок (index.html, папка site)
+- `/` – сайт про застосунок (index.html, папка site). Анімація під час скролу: site/film.js (сценарій і камера), site/van.js (бус, навантажувач, дорога), site/map.js (карта); three.min.js – бібліотека 3D (MIT), europe.json – берегова лінія (Natural Earth)
 - `/app/` – сам застосунок. Тут його немає: workflow «Site and app» збирає його з TarasBek/tbtransport (гілка main) кожні 15 хвилин або одразу через «Run workflow».
 - `/?s=КОД` – статус для логіста, `/join#КОД` – запрошення в групу.
 
