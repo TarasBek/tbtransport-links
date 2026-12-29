@@ -9,6 +9,7 @@ try{var rf=new URLSearchParams(location.search).get('ref');if(rf&&/^[0-9a-f]{8}$
  document.addEventListener('DOMContentLoaded',function(){var f=document.createElement('iframe');f.title='TB Transport';f.allow='clipboard-write; fullscreen';f.src='app/status.html?'+k+'='+encodeURIComponent(q.get(k));document.body.textContent='';document.body.appendChild(f);});})();
 </script>
 <title>TB Transport</title><meta name="description" content="TB Transport keeps your availability, trips, tolls, receipts and earnings together, from the first call to the accountant."><meta property="og:title" content="TB Transport"><meta property="og:description" content="Run your van from one app"><meta name="theme-color" content="#ffffff">
+<link rel="preload" as="image" href="site/doblo.webp">
 <link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/site/touch.png">
 <style>
 @font-face{font-family:Overpass;font-weight:400;font-display:swap;src:url(site/overpass-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122}
@@ -47,6 +48,7 @@ footer{font-size:16px}footer .in{display:flex;flex-wrap:wrap;gap:4px 28px;paddin
 /* plain page: no script, no WebGL or reduced motion */
 html:not(.on) :is(.words,#map,#gl){display:none}
 html:not(.on) .hero{padding:110px 24px 64px;max-width:1180px;margin:0 auto}
+html:not(.on) .still:not([hidden]){display:block;width:min(100%,760px);height:auto;margin:48px 0 0 auto}.on .still{display:none}
 html:not(.on) .track{background:#000;color:#fff}
 html:not(.on) :is(.panel,.side){display:flex;gap:56px;align-items:center;justify-content:space-between;max-width:1180px;margin:0 auto;padding:64px 24px}
 html:not(.on) .ph{height:400px;border-bottom:0;border-radius:40px 40px 0 0}
@@ -93,7 +95,7 @@ html:not(.on) :is(.panel,.side){flex-direction:column;align-items:flex-start;gap
 <header class="bar"><div class="nm"><img src="site/icon.png" width="38" height="38" alt=""><span>TB Transport</span></div><select id="l" aria-label="Language"><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="pl">Polski</option><option value="es">Español</option><option value="cs">Čeština</option><option value="sk">Slovenčina</option><option value="uk">Українська</option></select></header>
 <main>
 <div id="film">
-<section class="hero"><h1 data-t="title">Run your van from one app</h1><p data-t="sub">TB Transport keeps your availability, trips, tolls, receipts and earnings together, from the first call to the accountant.</p><div class="go"><a class="bt" href="https://github.com/TarasBek/tbtransport/releases/latest/download/TB-Transport.apk"><span data-t="get">Download for Android</span></a><a class="ln" href="app/"><span data-t="web">Open in the browser</span></a></div></section>
+<section class="hero"><h1 data-t="title">Run your van from one app</h1><p data-t="sub">TB Transport keeps your availability, trips, tolls, receipts and earnings together, from the first call to the accountant.</p><div class="go"><a class="bt" href="https://github.com/TarasBek/tbtransport/releases/latest/download/TB-Transport.apk"><span data-t="get">Download for Android</span></a><a class="ln" href="app/"><span data-t="web">Open in the browser</span></a></div><img class="still" data-src="site/doblo.webp" width="1600" height="651" alt="" hidden></section>
 <div id="stage">
 <div class="words" aria-hidden="true"><span>Wien</span><span>Linz</span><span>Salzburg</span><span>München</span></div>
 <canvas id="map" aria-hidden="true"></canvas><canvas id="gl" aria-hidden="true"></canvas>

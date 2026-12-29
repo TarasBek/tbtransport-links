@@ -1,122 +1,14 @@
-/* The things on the home page's stage: the van, the forklift, the pallet and the road. Units are metres;
-   the van looks towards +x, its wheels stand on y = 0. */
+/* The things on the home page's stage: the van (real photos, from the side and from above), the forklift,
+   the pallet and the road. Units are metres; the van looks towards +x, its wheels stand on y = 0. */
 import * as T from './three.min.js';
 
-const WHITE = 0xffffff, DARK = 0x15191c, YELLOW = 0xffcb05, BLUE = '#00509d';
-export const VAN = { back: -2.95, front: 2.97, roofStart: 1.12, half: 1.02 };
-const WHEELS = [-1.62, 1.98];
+const DARK = 0x15191c, YELLOW = 0xffcb05;
 const mat = (color) => new T.MeshLambertMaterial({ color });
-const flat = (color) => new T.MeshBasicMaterial({ color });
 
 function box(w, h, d, m, x = 0, y = 0, z = 0) {
   const b = new T.Mesh(new T.BoxGeometry(w, h, d), m);
   b.position.set(x, y, z);
   return b;
-}
-
-/* ---- the body: cross-sections along the van, joined to one smooth skin ---- */
-const PROFILE = [[-2.95, 2.36], [-2.86, 2.44], [-2.4, 2.49], [0.6, 2.5], [1.0, 2.47], [1.22, 2.36], [2.02, 1.52], [2.16, 1.42], [2.62, 1.2], [2.82, 1.04], [2.93, 0.86], [2.97, 0.7]];
-function lerpTable(tab, x) {
-  for (let i = 1; i < tab.length; i++) {
-    const [a, b] = [tab[i - 1], tab[i]];
-    if (x <= b[0]) return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
-  }
-  return tab[tab.length - 1][1];
-}
-const topAt = (x) => (lerpTable(PROFILE, x - 0.05) + lerpTable(PROFILE, x) * 2 + lerpTable(PROFILE, x + 0.05)) / 4;
-function halfAt(x) {
-  const n = Math.max(0, (x - 1.7) / 1.27);
-  return VAN.half * (1 - 0.2 * n * n * n);
-}
-const lean = (y) => 1 - 0.05 * Math.max(0, (y - 1) / 1.5);
-const BOTTOM = 0.27;
-
-/* one cross-section, clockwise from the lower left corner; u goes 0…1 */
-const RING = (() => {
-  const pts = [], side = 14, corner = 8, top = 20;
-  for (let i = 0; i <= side; i++) pts.push(['s', -1, i / side]);
-  for (let i = 1; i < corner; i++) pts.push(['c', -1, i / corner]);
-  for (let i = 0; i <= top; i++) pts.push(['t', 0, i / top]);
-  for (let i = 1; i < corner; i++) pts.push(['c', 1, 1 - i / corner]);
-  for (let i = side; i >= 0; i--) pts.push(['s', 1, i / side]);
-  return pts;
-})();
-function ringPoint([kind, sgn, k], x, out) {
-  const w = halfAt(x) + out, y1 = topAt(x) + out, r = Math.min(0.2, (y1 - BOTTOM) * 0.3);
-  if (kind === 's') { const y = BOTTOM + (y1 - r - BOTTOM) * k; return [x, y, sgn * w * lean(y)]; }
-  if (kind === 'c') {
-    const a = (k * Math.PI) / 2, y = y1 - r + r * Math.sin(a);
-    return [x, y, sgn * (w * lean(y) - r + r * Math.cos(a))];
-  }
-  const e = w * lean(y1) - r;
-  return [x, y1 + 0.025 * Math.sin(k * Math.PI), -e + 2 * e * k];
-}
-function skin({ from, to, steps, out = 0, pick = () => true, uv, caps }) {
-  const ring = RING.filter(pick), n = ring.length, pos = [], uvs = [], idx = [];
-  for (let i = 0; i <= steps; i++) {
-    const x = from + ((to - from) * i) / steps;
-    for (const p of ring) { const v = ringPoint(p, x, out); pos.push(...v); if (uv) uvs.push(...uv(v)); }
-  }
-  for (let i = 0; i < steps; i++) for (let j = 0; j < n - 1; j++) {
-    const a = i * n + j, b = a + n;
-    idx.push(a, a + 1, b, b, a + 1, b + 1);
-  }
-  if (caps) for (const [row, flip] of [[0, 1], [steps, 0]]) {
-    const c = pos.length / 3, x = row ? to + 0.02 : from;
-    pos.push(x, (BOTTOM + topAt(x)) / 2, 0);
-    for (let j = 0; j < n; j++) { const q = row * n + j; pos.push(pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]); }
-    for (let j = 0; j < n; j++) { const a = c + 1 + j, b = c + 1 + ((j + 1) % n); idx.push(c, ...(flip ? [b, a] : [a, b])); }
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
-/* ---- what is painted on the sides: windows, doors, stripe, lettering, wheel arches ---- */
-const PX = 340, PW = 2048, PH = 900;
-function sidePaint(mirrored) {
-  const cv = document.createElement('canvas');
-  cv.width = PW; cv.height = PH;
-  const c = cv.getContext('2d'), X = (x) => (x + 3.01) * PX, Y = (y) => PH - y * PX;
-  const poly = (pts, fill, r = 14) => {
-    c.beginPath();
-    pts.forEach((p, i) => {
-      const q = pts[(i + 1) % pts.length], mx = (X(p[0]) + X(q[0])) / 2, my = (Y(p[1]) + Y(q[1])) / 2;
-      if (!i) c.moveTo(mx, my);
-      const n = pts[(i + 2) % pts.length];
-      c.arcTo(X(q[0]), Y(q[1]), (X(q[0]) + X(n[0])) / 2, (Y(q[1]) + Y(n[1])) / 2, r);
-    });
-    c.closePath(); c.fillStyle = fill; c.fill();
-  };
-  const line = (pts, w = 3, col = '#aab4bc') => {
-    c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1]))));
-    c.lineWidth = w; c.strokeStyle = col; c.lineJoin = 'round'; c.stroke();
-  };
-  c.fillStyle = '#ffcb05'; c.fillRect(X(-2.95), Y(0.93), X(2.3) - X(-2.95), 0.2 * PX);
-  c.fillStyle = '#2a3036'; c.fillRect(0, Y(0.4), PW, PH);
-  poly([[2.4, 0.72], [2.96, 0.72], [2.96, 0.3], [2.4, 0.3]], '#2a3036', 20);
-  poly([[1.02, 2.14], [1.24, 2.14], [1.98, 1.5], [1.02, 1.42]], '#1b2126', 18);
-  line([[0.86, 0.42], [0.86, 2.3], [1.16, 2.3], [2.1, 1.44], [1.9, 0.98]]);
-  line([[-0.55, 0.42], [-0.55, 2.24], [0.72, 2.24], [0.72, 0.42]]);
-  line([[-2.75, 1.36], [-0.7, 1.36]], 5, '#c8d0d6');
-  poly([[0.95, 1.24], [1.17, 1.24], [1.17, 1.19], [0.95, 1.19]], '#39424a', 6);
-  poly([[0.42, 1.24], [0.64, 1.24], [0.64, 1.19], [0.42, 1.19]], '#39424a', 6);
-  poly([[2.42, 1.2], [2.72, 1.08], [2.8, 0.86], [2.56, 0.88]], '#d9ecff', 14);
-  poly([[-2.95, 1.5], [-2.88, 1.5], [-2.88, 1.0], [-2.95, 1.0]], '#d92d20', 6);
-  for (const x of WHEELS) { c.beginPath(); c.arc(X(x), Y(0.38), 0.48 * PX, 0, 7); c.fillStyle = '#0c0e10'; c.fill(); }
-  c.save();
-  c.translate(X(-1.7), Y(1.72));
-  if (mirrored) c.scale(-1, 1);
-  c.fillStyle = BLUE; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = `800 ${0.36 * PX}px Overpass, sans-serif`;
-  c.fillText('TB Transport', 0, 0, 2.05 * PX);
-  c.restore();
-  const t = new T.CanvasTexture(cv);
-  t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
-  return t;
 }
 
 function wheel(r = 0.37, w = 0.24) {
@@ -134,48 +26,58 @@ function wheel(r = 0.37, w = 0.24) {
   return g;
 }
 
-export function makeVan() {
-  const van = new T.Group(), white = mat(WHITE), glass = mat(0x1b2126);
-  van.add(new T.Mesh(skin({ from: VAN.back, to: VAN.front, steps: 150, caps: true }), white));
-  for (const s of [1, -1]) {
-    const paint = new T.MeshLambertMaterial({ map: sidePaint(s < 0), transparent: true });
-    const uv = ([x, y]) => [((x + 3.01) * PX) / PW, (y * PX) / PH];
-    van.add(new T.Mesh(skin({ from: VAN.back, to: VAN.front, steps: 150, out: 0.004, uv, pick: (p) => p[1] === s && (p[0] === 's' || p[2] < 0.6) }), paint));
+/* ---- the van: two cut-out photos on one body. doblo.webp is its side, standing upright; top.webp is the view from
+   above, laid over the outline of the side, so that both belong together while the camera rises. ---- */
+const PHOTO = { w: 5.957, h: 2.425, x: 0.0285, y: 1.1945, rim: 0.291, rims: [[-2.044, 0.403], [1.947, 0.374]] };
+const ABOVE = { from: -2.967, to: 2.989, half: 1.446 };
+/* half the width along the van, measured on the picture from above: the side photo bends round the corners like this */
+const HALF = [[-2.95, 0], [-2.92, 0.7], [-2.88, 0.94], [-2.8, 1.05], [-2.7, 1.09], [-2.5, 1.11], [-1.5, 1.13], [0, 1.13], [0.8, 1.1], [1.6, 1.09], [1.9, 1.09], [2.1, 1.08], [2.3, 1.03], [2.45, 0.99], [2.6, 0.91], [2.7, 0.82], [2.8, 0.71], [2.88, 0.6], [2.94, 0.47], [2.98, 0.05]], SIDE = 1.12;
+/* height of the outline along the van, measured on the photo */
+const OUTLINE = [[-2.95, 0.5], [-2.9, 0.66], [-2.86, 0.88], [-2.8, 1.06], [-2.74, 1.85], [-2.68, 2.31], [-2.6, 2.35], [-2.4, 2.35], [-1.8, 2.36], [-1.1, 2.35], [-0.5, 2.34], [0, 2.3], [0.3, 2.27], [0.5, 2.23], [0.7, 2.15], [0.85, 2.05], [1, 1.93], [1.2, 1.78], [1.4, 1.61], [1.6, 1.45], [1.75, 1.41], [1.9, 1.39], [2.1, 1.36], [2.3, 1.33], [2.5, 1.28], [2.65, 1.23], [2.75, 1.17], [2.83, 1.07], [2.9, 0.81], [2.96, 0.72]];
+
+function sheet(pos, uv) {
+  const idx = [], g = new T.BufferGeometry();
+  for (let a = 2; a < pos.length / 3; a += 2) idx.push(a - 2, a - 1, a, a, a - 1, a + 1);
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  return g;
+}
+function sideSheet() {
+  const pos = [], uv = [], left = PHOTO.x - PHOTO.w / 2, low = PHOTO.y - PHOTO.h / 2;
+  for (const [x, z] of [[left, HALF[0][1]], ...HALF, [left + PHOTO.w, HALF[HALF.length - 1][1]]]) {
+    const u = (x - left) / PHOTO.w;
+    pos.push(x, low + PHOTO.h, z, x, low, z); uv.push(u, 1, u, 0);
   }
-  /* windscreen, seen from above and from the side; the wipers lie on it */
-  van.add(new T.Mesh(skin({ from: 1.27, to: 2.0, steps: 30, out: 0.008, pick: (p) => p[0] === 't' }), glass));
-  for (const z of [-0.62, 0.12]) {
-    const w = box(0.03, 0.02, 0.66, mat(0x05070a), 1.9, 1.7, z + 0.2);
-    w.rotation.y = 0.16; w.rotation.z = -0.8; van.add(w);
-  }
-  for (const x of [-2.4, -1.75, -1.1, -0.45, 0.2]) van.add(box(0.05, 0.012, 1.5, mat(0xd3dade), x, 2.512, 0));
-  /* bonnet edges, grille, headlights */
-  for (const z of [-0.62, 0.62]) { const l = box(0.52, 0.012, 0.018, mat(0xaab4bc), 2.4, 1.312, z); l.rotation.z = -0.42; l.rotation.y = z > 0 ? 0.1 : -0.1; van.add(l); }
-  for (const z of [-0.72, 0.72]) {
-    const h = new T.Mesh(new T.SphereGeometry(0.15, 24, 16), flat(0xfff1b8));
-    h.scale.set(0.8, 0.55, 1); h.position.set(2.72, 1.0, z * 0.96); van.add(h);
-  }
-  van.add(box(0.1, 0.3, 1.5, mat(0x2a3036), 2.93, 0.5, 0));
-  for (const s of [1, -1]) {
-    van.add(box(0.12, 0.05, 0.16, mat(DARK), 1.72, 1.5, s * 1.05));
-    van.add(box(0.13, 0.34, 0.2, mat(DARK), 1.7, 1.6, s * 1.2));
-  }
-  const wheels = [];
-  for (const x of WHEELS) for (const s of [1, -1]) {
-    const w = wheel(); w.position.set(x, 0.37, s * 0.915); van.add(w); wheels.push(w);
-  }
-  /* rear doors: they start folded back along the sides */
-  const doors = [1, -1].map((s) => {
-    const hinge = new T.Group(); hinge.position.set(VAN.back - 0.01, 0, s * 1.0);
-    hinge.add(box(0.05, 1.78, 0.94, white, -0.02, 1.3, -s * 0.47), box(0.056, 0.2, 0.94, mat(YELLOW), -0.02, 0.83, -s * 0.47));
-    van.add(hinge);
-    return { hinge, s };
+  return sheet(pos, uv);
+}
+function roofSheet() {
+  const pos = [], uv = [], xs = [ABOVE.from, ...OUTLINE.map((p) => p[0]), ABOVE.to];
+  const ys = [OUTLINE[0][1], ...OUTLINE.map((p) => p[1]), OUTLINE[OUTLINE.length - 1][1]];
+  xs.forEach((x, i) => {
+    const u = (x - ABOVE.from) / (ABOVE.to - ABOVE.from);
+    pos.push(x, ys[i], -ABOVE.half, x, ys[i], ABOVE.half); uv.push(u, 1, u, 0);
   });
-  return {
-    group: van, wheels,
-    /** 1 = open along the sides, 0 = closed */
-    doors(open) { for (const d of doors) d.hinge.rotation.y = -d.s * open * Math.PI * 1.49; },
+  return sheet(pos, uv);
+}
+
+export function makeVan(onLoad) {
+  const g = new T.Group(), mats = [];
+  let waiting = 2 + PHOTO.rims.length;
+  const picture = (file, geo, x, y, z, order) => {
+    const m = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide }), p = new T.Mesh(geo, m), img = new Image();
+    m.visible = false;
+    img.onload = () => {
+      m.map = new T.CanvasTexture(img); m.map.colorSpace = T.SRGBColorSpace; m.map.anisotropy = 8; m.visible = true; m.needsUpdate = true;
+      waiting -= 1; if (!waiting) onLoad();
+    };
+    img.src = new URL(file, import.meta.url).href;
+    p.position.set(x, y, z); p.renderOrder = order; g.add(p); mats.push(m);
+    return p;
   };
+  picture('./doblo.webp', sideSheet(), 0, 0, 0, 1);
+  const disc = new T.PlaneGeometry(PHOTO.rim * 2, PHOTO.rim * 2);
+  const rims = PHOTO.rims.map(([x, y]) => picture('./rim.webp', disc, x, y, SIDE + 0.01, 2));
+  picture('./top.webp', roofSheet(), 0, 0, 0, 3);
+  return { group: g, rims, height: PHOTO.h, fade(k) { g.visible = k > 0; for (const m of mats) m.opacity = k; } };
 }
 
 export function makeForklift() {
@@ -213,7 +115,7 @@ export function makePallet() {
 export const ROAD = { half: 1.8, r: 8 };
 export function makeRoad(bendAt) {
   const g = new T.Group(), black = new T.MeshBasicMaterial({ color: 0x000000, side: T.DoubleSide });
-  const back = 60, deep = 60, h = ROAD.half, r = ROAD.r;
+  const back = 400, deep = 60, h = ROAD.half, r = ROAD.r;
   g.add(box(bendAt + back, deep, h * 2, black, (bendAt - back) / 2, -deep / 2, 0));
   const s = new T.Shape(), far = 30000;
   s.moveTo(0, h); s.absarc(0, -r, r + h, Math.PI / 2, 0, true); s.lineTo(r + h, -far); s.lineTo(r - h, -far);

@@ -1,12 +1,15 @@
 /* The home page as one shot: scrolling loads the van, drives it, lifts the camera above the road and up to the map.
    `t` is the scroll position in screens. Without WebGL, or with reduced motion, the page stays a plain page. */
 import * as T from './three.min.js';
-import { makeVan, makeForklift, makePallet, makeRoad, onRoad, ROAD, VAN } from './van.js';
+import { makeVan, makeForklift, makePallet, makeRoad, onRoad, ROAD } from './van.js';
 import { drawMap } from './map.js';
 
 /* ---- the script of the film, in screens of scrolling ---- */
 const DRIVE = 1.25, DRIVE_END = 4.75, TILT = 4.5, TILT_END = 5.1, ROAD_START = 5.95;
 const SIDES = [6.95, 7.95], EDGE = 9.2, ZOOM = 9.15, ZOOM_END = 10.7, FRIENDS = 10.75, WIPE = 11.9;
+
+/* on the map the van is never shorter than this many pixels, until the yellow dot takes its place */
+const SMALL = 44, LENGTH = 5.96;
 
 const $ = (s) => document.querySelector(s);
 const clamp = (x) => Math.min(1, Math.max(0, x));
@@ -20,7 +23,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function start(renderer) {
   document.documentElement.classList.add('on');
   const scene = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 600);
-  const van = makeVan(), lift = makeForklift(), pallet = makePallet();
+  const van = makeVan(() => ask()), lift = makeForklift(), pallet = makePallet();
   let road = null, bendAt = 0, V = null, first = 0;
   const sun = new T.DirectionalLight(0xffffff, 2.1); sun.position.set(-0.25, 1, 0.75);
   scene.add(new T.HemisphereLight(0xffffff, 0xb9c4cd, 2.0), sun, van.group, lift.group, pallet);
@@ -30,9 +33,8 @@ function start(renderer) {
   function measure() {
     const w = document.documentElement.clientWidth, h = Math.round(stage.getBoundingClientRect().height), tall = w < 860;
     const side = tall ? Math.min(w / 8, 95) : Math.min(w / 12.5, h / 9.6), top = tall ? w / 15.5 : 40;
-    const wipe = (w * 1.12) / (VAN.half * 2), nose = Math.min((VAN.front - 1.02) * wipe, h * 0.95);
     V = {
-      w, h, tall, side, top, wipe, nose, dpr: Math.min(devicePixelRatio || 1, 2),
+      w, h, tall, side, top, dpr: Math.min(devicePixelRatio || 1, 2),
       hero: tall ? Math.min(w / 9.2, 84) : side * 1.05, pitch: tall ? w : w * 0.86,
       roadX: tall ? Math.max(48, ROAD.half * top + 6) : w / 2,
       far: tall ? w / 1150e3 : w / 2300e3,
@@ -46,9 +48,9 @@ function start(renderer) {
     renderer.setPixelRatio(V.dpr); renderer.setSize(w, h, false);
     const m = $('#map'); m.width = w * V.dpr; m.height = h * V.dpr;
     film.style.setProperty('--u', h + 'px'); film.style.setProperty('--pitch', V.pitch + 'px'); film.style.setProperty('--road', ROAD.half * top + 'px'); film.style.setProperty('--roadx', V.roadX + 'px');
-    const end = (WIPE + 1) * h + nose;
+    const end = (WIPE + 1) * h;
     document.querySelectorAll('.side').forEach((e, i) => { e.style.top = SIDES[i] * h + 'px'; });
-    $('.friends').style.top = FRIENDS * h + 'px'; $('.friends').style.height = (WIPE + 1 - FRIENDS) * h + 'px';
+    $('.friends').style.top = FRIENDS * h + 'px'; $('.friends').style.height = end - FRIENDS * h - V.hero * van.height - 24 + 'px';
     $('.finale').style.top = end + 'px';
     film.style.height = end + Math.max(h, $('.finale').offsetHeight) + 'px';
   }
@@ -75,14 +77,13 @@ function start(renderer) {
     const x = -6.35 - 5 * (1 - intro) + 2.35 * go - 4 * away, y = mix(0.12, 0.72, up) - 0.08 * down;
     lift.group.position.x = x; lift.forks.position.y = y;
     lift.wheels.forEach((w) => { w.rotation.z = -x * 3; });
-    pallet.position.set(away > 0 ? -2.95 : x + 1.18 + 0.02, y + 0.08, 0);
+    pallet.position.set(away > 0 ? mix(-2.8, -2.05, soft(seg(t, 0.88, 1.05))) : x + 1.18 + 0.02, y + 0.08, 0);
     pallet.visible = t < 1.2; lift.group.visible = t < 2.2;
-    van.doors(1 - soft(seg(t, 1.0, 1.25)));
   }
 
   function draw(now) {
     const t = Math.min(scrollY, film.offsetHeight) / V.h, { w, h } = V;
-    const s = driven(t), tilt = soft(seg(t, TILT, TILT_END)) * (Math.PI / 2), wiping = t > WIPE - 0.02;
+    const s = driven(t), tilt = soft(seg(t, TILT, TILT_END)) * (Math.PI / 2), wiping = t > WIPE;
     /* texts lying on the ground, and the names in the sky, slower */
     track.style.transform = `translate3d(${V.pitch - s * V.side}px,0,0)`;
     words.style.transform = `translate3d(${w * 1.1 - s * V.side * 0.62}px,0,0)`;
@@ -90,7 +91,7 @@ function start(renderer) {
     words.style.opacity = String(1 - seg(t, TILT, TILT + 0.3));
     pill.classList.toggle('show', t > 0.75 && t < WIPE + 0.5);
 
-    $('.bar').classList.toggle('away', t > WIPE + 0.95 + V.nose / h);
+    $('.bar').classList.toggle('away', t > WIPE + 0.95);
 
     const z = soft(seg(t, ZOOM, ZOOM_END)), rise = soft(seg(t, 0.35, 1.2));
     let k = mix(mix(V.hero, V.side, rise), V.top, soft(seg(t, TILT, 5.3)));
@@ -102,23 +103,26 @@ function start(renderer) {
 
     drawMap(mapCtx, { w, h, dpr: V.dpr, x: sx, y: sy, scale: k * 1000, edge: (EDGE - t) * h, show: seg(-Math.log(k), -Math.log(3), -Math.log(0.4)), go: seg(t, ZOOM_END - 0.5, WIPE + 0.3), time: now });
 
-    road.visible = !wiping; van.group.scale.set(1, 1, 1);
+    van.group.rotation.y = 0; van.group.scale.setScalar(1);
     if (wiping) {
-      /* the next van comes from below; its white roof becomes the rest of the page */
-      const squeeze = V.nose / ((VAN.front - 1.02) * V.wipe), tip = (WIPE + 1 - t) * h;
-      van.group.position.set(0, 0, 0); van.group.rotation.y = Math.PI / 2; van.group.scale.x = squeeze;
-      look(0, 0, 0, Math.PI / 2, w / 2, tip + VAN.front * squeeze * V.wipe, V.wipe);
+      /* the last part of the page comes up, and the van drives in on its upper edge */
+      const x = (mix(-0.35, V.tall ? 0.5 : 0.7, soft(seg(t, WIPE, WIPE + 0.8))) * w) / V.hero;
+      van.group.position.set(x, 0, 0); van.fade(1);
+      van.rims.forEach((q) => { q.rotation.z = -x / 0.4; });
       lift.group.visible = pallet.visible = false;
+      look(0, 0, 0, 0, 0, (WIPE + 1 - t) * h, V.hero);
     } else {
       const p = onRoad(s, bendAt);
       van.group.position.set(p.x, 0, p.z); van.group.rotation.y = -p.turn;
-      van.wheels.forEach((q) => { q.rotation.z = -s / 0.37; });
+      const q = Math.max(1, SMALL / LENGTH / k);
+      van.group.scale.set(q, 1, q); van.fade(seg(k * 1000, 1, 2));
+      van.rims.forEach((e) => { e.rotation.z = -s / 0.4; });
       loading(t, soft(seg(now - first, 0, 1100)));
       look(p.x, 0, p.z, tilt, sx, sy, k);
     }
-    van.group.visible = wiping || k * 5.9 > 6; road.visible = !wiping && k * 3.6 > 1;
+    road.visible = !wiping && k * 3.6 > 8;
     renderer.render(scene, cam);
-    return t > ZOOM && t < WIPE + 1 + V.nose / h;
+    return t > ZOOM && t < WIPE + 1;
   }
 
   let queued = false;
@@ -138,15 +142,18 @@ function start(renderer) {
   $('#l').addEventListener('change', () => { measure(); ask(); });
   /* a link or button reached with the keyboard inside a moving panel would scroll the stage itself */
   stage.addEventListener('scroll', () => { stage.scrollLeft = 0; stage.scrollTop = 0; });
-  $('#gl').addEventListener('webglcontextlost', () => { document.documentElement.classList.remove('on'); film.removeAttribute('style'); });
+  $('#gl').addEventListener('webglcontextlost', () => { document.documentElement.classList.remove('on'); film.removeAttribute('style'); plain(); });
   ask();
 }
+
+/** no film: the van stands as a still picture under the buttons */
+function plain() { const i = $('.still'); i.src = i.dataset.src; i.hidden = false; }
 
 if (!calm && film) {
   const font = document.fonts ? document.fonts.load('800 40px Overpass', 'TB').catch(() => []) : Promise.resolve();
   font.then(() => {
     let r = null;
     try { r = new T.WebGLRenderer({ canvas: $('#gl'), alpha: true, antialias: true }); } catch (e) { console.warn('no WebGL, plain page', e); }
-    if (r) start(r);
+    if (r) start(r); else plain();
   });
-}
+} else if (film) plain();
