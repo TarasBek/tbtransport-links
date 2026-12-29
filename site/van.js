@@ -132,10 +132,10 @@ export function makeVan(onLoad) {
   const add = (list, p, x = 0, y = 0, z = 0) => { p.position.set(x, y, z); g.add(p); list.push(p); return p; };
   const under = add(dark, shadow(7, 3.3, 0.75, 0.5), 0, 0.01, 0); under.rotation.x = -Math.PI / 2;
   add(dark, shadow(6.3, 0.6, 0.85, 0.6), 0, -0.23, 2);
-  add(glow, mirrored('./doblo.webp', PHOTO.w, PHOTO.h, PHOTO.x, PHOTO.y, done, PHOTO.wheels.map((w) => [...w, PHOTO.wheel])), 0, 0, 2);
+  add(glow, mirrored('./doblo.webp?v=2', PHOTO.w, PHOTO.h, PHOTO.x, PHOTO.y, done, PHOTO.wheels.map((w) => [...w, PHOTO.wheel])), 0, 0, 2);
   const wet = (file) => PHOTO.wheels.map(([x, y]) => { const w = mirroredWheel(file, x, y, PHOTO.wheel, done); w.mesh.position.z = 2; g.add(w.mesh); return w; });
   const wetSharp = wet('./wheel.webp'), wetFast = wet('./wheel-fast.webp');
-  add(body, picture('./doblo.webp', sideSheet(), 11, done));
+  add(body, picture('./doblo.webp?v=2', sideSheet(), 11, done));
   const disc = new T.PlaneGeometry(PHOTO.wheel * 2, PHOTO.wheel * 2);
   const both = (file, order) => PHOTO.wheels.map(([x, y]) => add(body, picture(file, disc, order, done), x, y, SIDE + 0.02));
   const WARM = [255, 238, 205], RED = [255, 50, 35];
