@@ -127,7 +127,7 @@ const MAX_TURN = 0.15;
 
 export function makeVan(onLoad) {
   const g = new T.Group(), body = [], glow = [], dark = [];
-  let waiting = 3 + PHOTO.wheels.length * 4, angle = 0, last = null, blur = 0;
+  let waiting = 4 + PHOTO.wheels.length * 4, angle = 0, last = null, blur = 0;
   const done = () => { waiting -= 1; if (!waiting) onLoad(); };
   const add = (list, p, x = 0, y = 0, z = 0) => { p.position.set(x, y, z); g.add(p); list.push(p); return p; };
   const under = add(dark, shadow(7, 3.3, 0.75, 0.5), 0, 0.01, 0); under.rotation.x = -Math.PI / 2;
@@ -139,15 +139,18 @@ export function makeVan(onLoad) {
   const disc = new T.PlaneGeometry(PHOTO.wheel * 2, PHOTO.wheel * 2);
   const both = (file, order) => PHOTO.wheels.map(([x, y]) => add(body, picture(file, disc, order, done), x, y, SIDE + 0.02));
   const WARM = [255, 238, 205], RED = [255, 50, 35];
-  const lamp = { x: 2.62, y: 0.98, z: 0.82 };
+  /* measured on the photo: the middle of the lamp's glass, and its front corner, where the beam leaves it */
+  const lamp = { x: 2.62, y: 1.11, z: 0.77, tip: [2.78, 1.05] }, tail = { x: -2.7, y: 1.47 };
+  const glass = picture('./lamp.webp', new T.PlaneGeometry(0.6475, 0.4415), 15, done, { blending: ADD, opacity: 0 });
   const fromSide = [
-    [add([], light(8, 2.6, WARM, cone(0.3, 0.34, 0.3), 3), lamp.x + 3.95, lamp.y - 0.52, 2), 0.5],
-    [add([], light(2, 2, WARM, ball, 15), lamp.x, lamp.y, 2), 0.95],
-    [add([], light(1.5, 2.1, RED, ball, 15), -2.76, 1.36, 2), 0.7],
+    [add([], light(8, 2.6, WARM, cone(0.3, 0.34, 0.3), 3), lamp.tip[0] + 4, lamp.tip[1] - 0.52, 2), 0.5],
+    [add([], glass, 2.6177, 1.1124, 2), 1],
+    [add([], light(1.7, 1.7, WARM, ball, 15), lamp.x + 0.08, lamp.y - 0.01, 2), 0.5],
+    [add([], light(1.3, 2, RED, ball, 15), tail.x, tail.y, 2), 0.7],
   ];
   const beam = (u, w) => cone(0.33, -0.05, 0.3)(u, w) + cone(0.67, 0.05, 0.3)(u, w);
   const fromAbove = [[add([], light(11, 5, WARM, beam, 0.7), 2.7 + 5.5, 0.03, 0), 0.62]];
-  for (const z of [-1, 1]) fromAbove.push([add([], light(1.3, 1.3, WARM, ball, 15), lamp.x + 0.05, lamp.y, z * lamp.z), 0.7], [add([], light(1, 1, RED, ball, 15), -2.95, 1.36, z * 0.95), 0.7]);
+  for (const z of [-1, 1]) fromAbove.push([add([], light(1.3, 1.3, WARM, ball, 15), lamp.x + 0.05, lamp.y, z * lamp.z), 0.7], [add([], light(1, 1, RED, ball, 15), -2.95, tail.y, z * 0.95), 0.7]);
   for (const [m] of fromAbove) m.rotation.x = -Math.PI / 2;
   const sharp = both('./wheel.webp', 12), fast = both('./wheel-fast.webp', 13);
   add(body, picture('./top.webp', roofSheet(), 14, done));
