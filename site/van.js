@@ -4,30 +4,57 @@ import * as T from './three.min.js';
 
 const ADD = 2; /* three's AdditiveBlending */
 /* how far a thing is mirrored in the asphalt, and how strongly right under it */
-const MIRROR = { depth: 1.5, strength: 0.2, steps: 10 };
+const MIRROR = { depth: 1.5, strength: 0.1, steps: 10 };
 
 /** a picture on a sheet; `done` is called when it is there */
-function picture(file, geo, order, done, extra = {}) {
+function picture(file, geo, order, done, extra = {}, prepare = (img) => img) {
   const m = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: false, side: T.DoubleSide, ...extra });
   const p = new T.Mesh(geo, m), img = new Image();
   m.visible = false; p.renderOrder = order;
   img.onload = () => {
-    m.map = new T.CanvasTexture(img); m.map.colorSpace = T.SRGBColorSpace; m.map.anisotropy = 8; m.visible = true; m.needsUpdate = true;
+    m.map = new T.CanvasTexture(prepare(img)); m.map.colorSpace = T.SRGBColorSpace; m.map.anisotropy = 8; m.visible = true; m.needsUpdate = true;
     done();
   };
   img.src = new URL(file, import.meta.url).href;
   return p;
 }
-/** the same picture upside down below the ground, fading out: wet-looking asphalt. (x, y) is the middle of the picture */
-function mirrored(file, w, h, x, y, done) {
-  const pos = [], uv = [], col = [];
-  for (let i = 0; i <= MIRROR.steps; i++) {
-    const up = (MIRROR.depth * i) / MIRROR.steps, c = MIRROR.strength * (1 - i / MIRROR.steps) ** 2, t = (up - y) / h + 0.5;
-    pos.push(x - w / 2, -up, 0, x + w / 2, -up, 0); uv.push(0, t, 1, t); col.push(c, c, c, c, c, c);
-  }
+/** the rows of a mirrored picture: how deep each lies, and how bright it still is */
+const DEPTHS = Array.from({ length: MIRROR.steps + 1 }, (_, i) => [(MIRROR.depth * i) / MIRROR.steps, MIRROR.strength * (1 - i / MIRROR.steps) ** 2]);
+function glowSheet(x, w, uv) {
+  const pos = [], col = [];
+  for (const [up, c] of DEPTHS) { pos.push(x - w / 2, -up, 0, x + w / 2, -up, 0); col.push(c, c, c, c, c, c); }
   const g = sheet(pos, uv);
   g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-  return picture(file, g, 1, done, { blending: ADD, vertexColors: true });
+  return g;
+}
+const GLOW = { blending: ADD, vertexColors: true };
+/** the same picture upside down below the ground, fading out: wet-looking asphalt. (x, y) is the middle of the picture;
+    `wheels` ([x, y, radius]) are left out of it, they turn on their own */
+function mirrored(file, w, h, x, y, done, wheels) {
+  const uv = DEPTHS.flatMap(([up]) => { const t = (up - y) / h + 0.5; return [0, t, 1, t]; });
+  const without = (img) => {
+    const cv = document.createElement('canvas'), c = cv.getContext('2d'), k = img.width / w;
+    cv.width = img.width; cv.height = img.height;
+    c.drawImage(img, 0, 0); c.globalCompositeOperation = 'destination-out';
+    for (const [wx, wy, wr] of wheels) { c.beginPath(); c.arc((wx - x + w / 2) * k, (y + h / 2 - wy) * k, wr * k, 0, 7); c.fill(); }
+    return cv;
+  };
+  return picture(file, glowSheet(x, w, uv), 1, done, GLOW, without);
+}
+/** a wheel in the asphalt. The sheet stands still, so that it always fades downwards; the picture turns on it */
+function mirroredWheel(file, x, y, radius, done) {
+  const at = new T.Float32BufferAttribute(new Array(DEPTHS.length * 4).fill(0), 2), g = glowSheet(x, radius * 2, []);
+  g.setAttribute('uv', at);
+  const turn = (angle) => {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    DEPTHS.forEach(([up], i) => [-1, 1].forEach((dx, j) => {
+      const dy = (up - y) / radius;
+      at.setXY(i * 2 + j, 0.5 + (dx * c + dy * s) / 2, 0.5 + (dy * c - dx * s) / 2);
+    }));
+    at.needsUpdate = true;
+  };
+  turn(0);
+  return { mesh: picture(file, g, 1, done, GLOW), turn };
 }
 /** a soft black spot, w × h metres */
 function shadow(w, h, dark, order) {
@@ -40,6 +67,26 @@ function shadow(w, h, dark, order) {
   s.renderOrder = order;
   return s;
 }
+/** light on a sheet of w × h metres; bright(u, v) gives 0…1, u and v run 0…1 from the upper left corner */
+function light(w, h, colour, bright, order) {
+  const cv = document.createElement('canvas'), c = cv.getContext('2d'), nx = 192, ny = 96;
+  cv.width = nx; cv.height = ny;
+  const px = c.createImageData(nx, ny);
+  for (let i = 0; i < nx * ny; i++) {
+    const b = Math.min(1, Math.max(0, bright((i % nx) / (nx - 1), Math.floor(i / nx) / (ny - 1))));
+    for (let j = 0; j < 3; j++) px.data[i * 4 + j] = colour[j];
+    px.data[i * 4 + 3] = 255 * b;
+  }
+  c.putImageData(px, 0, 0);
+  const map = new T.CanvasTexture(cv); map.colorSpace = T.SRGBColorSpace;
+  const s = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map, transparent: true, opacity: 0, blending: ADD, depthWrite: false, depthTest: false }));
+  s.renderOrder = order;
+  return s;
+}
+const smooth = (x) => { const q = Math.min(1, Math.max(0, x)); return q * q * (3 - 2 * q); };
+/** a cone from (0, from) to the right: narrow at the lamp, fading with the distance */
+const cone = (from, slope, open) => (u, v) => smooth(1 - Math.abs(v - from - slope * u) / (0.03 + open * u)) * (1 - u) ** 1.7 * smooth(u / 0.02);
+const ball = (u, v) => { const d = Math.max(0, 1 - Math.hypot(u - 0.5, v - 0.5) * 2); return d ** 3; };
 function sheet(pos, uv) {
   const idx = [], g = new T.BufferGeometry();
   for (let a = 2; a < pos.length / 3; a += 2) idx.push(a - 2, a - 1, a, a, a - 1, a + 1);
@@ -80,27 +127,50 @@ const MAX_TURN = 0.15;
 
 export function makeVan(onLoad) {
   const g = new T.Group(), body = [], glow = [], dark = [];
-  let waiting = 3 + PHOTO.wheels.length * 2, angle = 0, last = null, blur = 0;
+  let waiting = 3 + PHOTO.wheels.length * 4, angle = 0, last = null, blur = 0;
   const done = () => { waiting -= 1; if (!waiting) onLoad(); };
   const add = (list, p, x = 0, y = 0, z = 0) => { p.position.set(x, y, z); g.add(p); list.push(p); return p; };
   const under = add(dark, shadow(7, 3.3, 0.75, 0.5), 0, 0.01, 0); under.rotation.x = -Math.PI / 2;
-  add(dark, shadow(6.2, 0.3, 0.9, 0.6), 0, -0.155, 2);
-  add(glow, mirrored('./doblo.webp', PHOTO.w, PHOTO.h, PHOTO.x, PHOTO.y, done), 0, 0, 2);
+  add(dark, shadow(6.3, 0.6, 0.85, 0.6), 0, -0.23, 2);
+  add(glow, mirrored('./doblo.webp', PHOTO.w, PHOTO.h, PHOTO.x, PHOTO.y, done, PHOTO.wheels.map((w) => [...w, PHOTO.wheel])), 0, 0, 2);
+  const wet = (file) => PHOTO.wheels.map(([x, y]) => { const w = mirroredWheel(file, x, y, PHOTO.wheel, done); w.mesh.position.z = 2; g.add(w.mesh); return w; });
+  const wetSharp = wet('./wheel.webp'), wetFast = wet('./wheel-fast.webp');
   add(body, picture('./doblo.webp', sideSheet(), 11, done));
   const disc = new T.PlaneGeometry(PHOTO.wheel * 2, PHOTO.wheel * 2);
   const both = (file, order) => PHOTO.wheels.map(([x, y]) => add(body, picture(file, disc, order, done), x, y, SIDE + 0.02));
+  const WARM = [255, 238, 205], RED = [255, 50, 35];
+  const lamp = { x: 2.62, y: 0.98, z: 0.82 };
+  const fromSide = [
+    [add([], light(8, 2.6, WARM, cone(0.3, 0.34, 0.3), 3), lamp.x + 3.95, lamp.y - 0.52, 2), 0.5],
+    [add([], light(2, 2, WARM, ball, 15), lamp.x, lamp.y, 2), 0.95],
+    [add([], light(1.5, 2.1, RED, ball, 15), -2.76, 1.36, 2), 0.7],
+  ];
+  const beam = (u, w) => cone(0.33, -0.05, 0.3)(u, w) + cone(0.67, 0.05, 0.3)(u, w);
+  const fromAbove = [[add([], light(11, 5, WARM, beam, 0.7), 2.7 + 5.5, 0.03, 0), 0.62]];
+  for (const z of [-1, 1]) fromAbove.push([add([], light(1.3, 1.3, WARM, ball, 15), lamp.x + 0.05, lamp.y, z * lamp.z), 0.7], [add([], light(1, 1, RED, ball, 15), -2.95, 1.36, z * 0.95), 0.7]);
+  for (const [m] of fromAbove) m.rotation.x = -Math.PI / 2;
   const sharp = both('./wheel.webp', 12), fast = both('./wheel-fast.webp', 13);
   add(body, picture('./top.webp', roofSheet(), 14, done));
   return {
     group: g, height: PHOTO.h,
+    /** how bright the lamps are (0…1), seen from the side or from above; colour of the daylight on the van */
+    lights(on, side, colour) {
+      for (const [m, o] of fromSide) m.material.opacity = on * side * o;
+      for (const [m, o] of fromAbove) m.material.opacity = on * (1 - side) * o;
+      for (const p of [...body, ...glow]) p.material.color.setRGB(...colour, T.SRGBColorSpace);
+      for (const w of [...wetSharp, ...wetFast]) w.mesh.material.color.setRGB(...colour, T.SRGBColorSpace);
+    },
     /** k: how much of the van is seen; ground: is there a road under it (0…1); side: is it seen from the side (0…1);
         mirror: weaker while texts stand on the road */
     fade(k, ground, side, mirror = 1) {
       g.visible = k > 0;
       for (const p of body) p.material.opacity = k;
       for (const w of fast) w.material.opacity = k * blur;
-      for (const p of glow) p.material.opacity = ground * side * mirror;
-      dark[0].material.opacity = 0.75 * ground * (1 - side); dark[1].material.opacity = 0.9 * ground * side;
+      const shine = ground * side * mirror;
+      for (const p of glow) p.material.opacity = shine;
+      for (const w of wetSharp) w.mesh.material.opacity = shine * (1 - blur);
+      for (const w of wetFast) w.mesh.material.opacity = shine * blur;
+      dark[0].material.opacity = 0.75 * ground * (1 - side); dark[1].material.opacity = 0.85 * ground * side;
     },
     /** the van stands at `s` metres. A picture never turns further than MAX_TURN, or the equal spokes would seem to stand
         still; the speed shows in the blurred wheel instead. Returns true while the blur still has to fade. */
@@ -109,6 +179,7 @@ export function makeVan(onLoad) {
       last = s; angle -= Math.max(-MAX_TURN, Math.min(MAX_TURN, turn));
       blur = Math.max(want, blur - 0.12);
       for (const w of [...sharp, ...fast]) w.rotation.z = angle;
+      for (const w of [...wetSharp, ...wetFast]) w.turn(angle);
       return blur > 0;
     },
   };
@@ -122,15 +193,16 @@ export function makeForklift(done) {
   const part = (file, [x0, y0, x1, y1], order, to) => {
     const w = (x1 - x0) * LIFT.m, h = (y1 - y0) * LIFT.m, x = (X(x0) + X(x1)) / 2, y = (Y(y0) + Y(y1)) / 2;
     const p = picture(file, new T.PlaneGeometry(w, h), order, done); p.position.set(x, y, 0); to.add(p);
-    if (to === g) { const q = mirrored(file, w, h, x, y, done); q.position.z = 2; g.add(q); }
+    if (to === g) { const q = mirrored(file, w, h, x, y, done, LIFT.wheels.map(([, px, py, r]) => [X(px), Y(py), r * LIFT.m])); q.position.z = 2; g.add(q); }
   };
   part('./forks.webp', LIFT.forks, 5, forks); part('./forklift.webp', LIFT.body, 7, g); g.add(forks);
   const wheels = LIFT.wheels.map(([name, x, y, r]) => {
     const w = picture(`./forklift-${name}.webp`, new T.PlaneGeometry(2 * r * LIFT.m, 2 * r * LIFT.m), 8, done);
-    w.position.set(X(x), Y(y), 0); g.add(w);
-    return { roll(s) { w.rotation.z = -s / (r * LIFT.m); } };
+    const wet = mirroredWheel(`./forklift-${name}.webp`, X(x), Y(y), r * LIFT.m, done);
+    w.position.set(X(x), Y(y), 0); wet.mesh.position.z = 2; g.add(w, wet.mesh);
+    return { roll(s) { w.rotation.z = -s / (r * LIFT.m); wet.turn(w.rotation.z); } };
   });
-  const s = shadow(3.3, 0.26, 0.9, 0.6); s.position.set(-1.05, -0.135, 2); g.add(s);
+  const s = shadow(3.4, 0.5, 0.85, 0.6); s.position.set(-1.05, -0.19, 2); g.add(s);
   return { group: g, forks, wheels };
 }
 

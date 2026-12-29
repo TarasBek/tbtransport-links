@@ -3,6 +3,8 @@
 import * as T from './three.min.js';
 import { makeVan, makeForklift, makePallet, makeRoad, onRoad, ROAD } from './van.js';
 import { drawMap } from './map.js';
+import { drawSky, lightAt, nightAt } from './sky.js';
+import { horn, HORN_MS } from './horn.js';
 
 /* ---- the script of the film, in screens of scrolling ---- */
 const DRIVE = 1.25, DRIVE_END = 4.75, TILT = 4.5, TILT_END = 5.1, ROAD_START = 5.95;
@@ -10,6 +12,8 @@ const SIDES = [6.95, 7.95], EDGE = 9.2, ZOOM = 9.15, ZOOM_END = 10.7, FRIENDS = 
 
 /* on the map the van is never shorter than this many pixels, until the yellow dot takes its place */
 const SMALL = 44, LENGTH = 5.96;
+/* opening the page: the van drives in, then the forklift; milliseconds and metres */
+const ARRIVE = 1500, FORK = [700, 2100], FROM = 13;
 
 const $ = (s) => document.querySelector(s);
 const clamp = (x) => Math.min(1, Math.max(0, x));
@@ -24,9 +28,9 @@ function start(renderer) {
   document.documentElement.classList.add('on');
   const scene = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 600);
   const van = makeVan(() => ask()), lift = makeForklift(() => ask()), pallet = makePallet(() => ask());
-  let road = null, bendAt = 0, V = null, first = 0;
+  let road = null, bendAt = 0, V = null, first = 0, honked = -1e9, spot = null;
   scene.add(van.group, lift.group, pallet);
-  const mapCtx = $('#map').getContext('2d');
+  const mapCtx = $('#map').getContext('2d'), skyCtx = $('#sky').getContext('2d');
 
   /* sizes: measured once per width, so the phone's address bar does not make the film jump */
   function measure() {
@@ -45,7 +49,7 @@ function start(renderer) {
     if (road) scene.remove(road);
     road = makeRoad(bendAt); scene.add(road);
     renderer.setPixelRatio(V.dpr); renderer.setSize(w, h, false);
-    const m = $('#map'); m.width = w * V.dpr; m.height = h * V.dpr;
+    for (const m of [$('#map'), $('#sky')]) { m.width = w * V.dpr; m.height = h * V.dpr; }
     film.style.setProperty('--u', h + 'px'); film.style.setProperty('--pitch', V.pitch + 'px'); film.style.setProperty('--road', ROAD.half * top + 'px'); film.style.setProperty('--roadx', V.roadX + 'px');
     const end = (WIPE + 1) * h;
     document.querySelectorAll('.side').forEach((e, i) => { e.style.top = SIDES[i] * h + 'px'; });
@@ -90,7 +94,8 @@ function start(renderer) {
     words.style.opacity = String(1 - seg(t, TILT, TILT + 0.3));
     pill.classList.toggle('show', t > 0.75 && t < WIPE + 0.5);
 
-    $('.bar').classList.toggle('away', t > WIPE + 0.95);
+    $('.bar').classList.toggle('away', t > WIPE + 0.95); $('.bar').classList.toggle('night', t > 3.35);
+    words.classList.toggle('late', t > 2.6);
 
     const z = soft(seg(t, ZOOM, ZOOM_END)), rise = soft(seg(t, 0.35, 1.2));
     let k = mix(mix(V.hero, V.side, rise), V.top, soft(seg(t, TILT, 5.3)));
@@ -102,20 +107,28 @@ function start(renderer) {
 
     drawMap(mapCtx, { w, h, dpr: V.dpr, x: sx, y: sy, scale: k * 1000, edge: (EDGE - t) * h, show: seg(-Math.log(k), -Math.log(3), -Math.log(0.4)), go: seg(t, ZOOM_END - 0.5, WIPE + 0.3), time: now });
 
+    const honk = seg(now - honked, 0, HORN_MS), flash = honk < 1 ? Math.abs(Math.sin(honk * Math.PI * 2)) : 0;
+    const away = t < 0.3 ? 1 - (1 - (1 - seg(now - first, 0, ARRIVE)) ** 3) : 0, bounce = honk < 1 ? 0.05 * Math.sin(honk * Math.PI * 6) * (1 - honk) : 0;
+    const hello = t < 0.3 ? Math.sin(Math.PI * seg(now - first, ARRIVE - 250, ARRIVE + 450)) : 0;
     let rolling = false;
+    if (t < EDGE) drawSky(skyCtx, { w, h, dpr: V.dpr, t, ground: Math.min(sy, h), way: s * V.side, tilt });
     van.group.rotation.y = 0; van.group.scale.setScalar(1);
     if (wiping) {
       /* the last part of the page comes up, and the van drives in on its upper edge */
       const x = (mix(-0.35, V.tall ? 0.5 : 0.7, soft(seg(t, WIPE, WIPE + 0.8))) * w) / V.hero;
-      van.group.position.set(x, 0, 0); rolling = van.roll(x); van.fade(1, 0, 1);
+      van.group.position.set(x, bounce, 0); rolling = van.roll(x); van.fade(1, 0, 1); van.lights(Math.max(0.75, flash), 1, [1, 1, 1]);
+      spot = [x * V.hero, (WIPE + 1 - t) * h, V.hero];
       lift.group.visible = pallet.visible = false;
       look(0, 0, 0, 0, 0, (WIPE + 1 - t) * h, V.hero);
     } else {
       const p = onRoad(s, bendAt);
-      van.group.position.set(p.x, 0, p.z); van.group.rotation.y = -p.turn;
+      van.group.position.set(p.x - away * FROM, bounce * (1 - tilt), p.z); van.group.rotation.y = -p.turn;
       const q = Math.max(1, SMALL / LENGTH / k);
-      van.group.scale.set(q, 1, q); rolling = van.roll(s); van.fade(seg(k * 1000, 1, 2), seg(k, 4, 12), 1 - seg(tilt, 0.02, 0.4), 1 - 0.65 * soft(seg(t, 1.2, 1.7)));
-      loading(t, soft(seg(now - first, 0, 1100)));
+      van.group.scale.set(q, 1, q); rolling = van.roll(s - away * FROM); van.fade(seg(k * 1000, 1, 2), seg(k, 4, 12), 1 - seg(tilt, 0.02, 0.4), 1 - 0.4 * soft(seg(t, 1.2, 1.7)));
+      const day = seg(t, EDGE - 0.4, EDGE + 0.4), side = 1 - seg(tilt, 0.02, 0.5);
+      van.lights(Math.max(nightAt(t) * (1 - 0.6 * seg(t, ZOOM, ZOOM + 0.8)) * seg(k, 1, 6), flash, hello), side, lightAt(t).map((x) => mix(x, 1, day)));
+      spot = tilt < 0.1 ? [sx - away * FROM * k, sy, k] : null;
+      loading(t, soft(seg(now - first, ...FORK)));
       look(p.x, 0, p.z, tilt, sx, sy, k);
     }
     road.visible = !wiping && k * 3.6 > 8;
@@ -128,9 +141,14 @@ function start(renderer) {
     queued = false;
     if (!first) first = now;
     const alive = draw(now);
-    if (alive || now - first < 1200) ask(); /* the map pulses, the forklift drives in; otherwise only scrolling draws */
+    if (alive || now - first < FORK[1] + 200 || now - honked < HORN_MS + 100) ask(); /* the map pulses, the forklift drives in; otherwise only scrolling draws */
   }
   function ask() { if (!queued && !document.hidden) { queued = true; requestAnimationFrame(frame); } }
+
+  /* a tap on the van: it hoots and flashes its lamps */
+  const onVan = (e) => spot && !e.target.closest('a,button,.bar') && Math.abs(e.clientX - spot[0]) < 3 * spot[2] && e.clientY < spot[1] && e.clientY > spot[1] - 2.4 * spot[2];
+  addEventListener('click', (e) => { if (onVan(e)) { honked = performance.now(); horn(); ask(); } });
+  addEventListener('pointermove', (e) => { film.style.cursor = onVan(e) ? 'pointer' : ''; }, { passive: true });
 
   let width = 0;
   const resize = () => { const w = document.documentElement.clientWidth; if (w !== width || !V.tall) { width = w; measure(); } ask(); };
