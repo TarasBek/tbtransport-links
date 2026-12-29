@@ -103,26 +103,25 @@ function start(renderer) {
 
     drawMap(mapCtx, { w, h, dpr: V.dpr, x: sx, y: sy, scale: k * 1000, edge: (EDGE - t) * h, show: seg(-Math.log(k), -Math.log(3), -Math.log(0.4)), go: seg(t, ZOOM_END - 0.5, WIPE + 0.3), time: now });
 
+    let rolling = false;
     van.group.rotation.y = 0; van.group.scale.setScalar(1);
     if (wiping) {
       /* the last part of the page comes up, and the van drives in on its upper edge */
       const x = (mix(-0.35, V.tall ? 0.5 : 0.7, soft(seg(t, WIPE, WIPE + 0.8))) * w) / V.hero;
-      van.group.position.set(x, 0, 0); van.fade(1);
-      van.rims.forEach((q) => { q.rotation.z = -x / 0.4; });
+      van.group.position.set(x, 0, 0); rolling = van.roll(x); van.fade(1);
       lift.group.visible = pallet.visible = false;
       look(0, 0, 0, 0, 0, (WIPE + 1 - t) * h, V.hero);
     } else {
       const p = onRoad(s, bendAt);
       van.group.position.set(p.x, 0, p.z); van.group.rotation.y = -p.turn;
       const q = Math.max(1, SMALL / LENGTH / k);
-      van.group.scale.set(q, 1, q); van.fade(seg(k * 1000, 1, 2));
-      van.rims.forEach((e) => { e.rotation.z = -s / 0.4; });
+      van.group.scale.set(q, 1, q); rolling = van.roll(s); van.fade(seg(k * 1000, 1, 2));
       loading(t, soft(seg(now - first, 0, 1100)));
       look(p.x, 0, p.z, tilt, sx, sy, k);
     }
     road.visible = !wiping && k * 3.6 > 8;
     renderer.render(scene, cam);
-    return t > ZOOM && t < WIPE + 1;
+    return rolling || (t > ZOOM && t < WIPE + 1);
   }
 
   let queued = false;

@@ -26,9 +26,10 @@ function wheel(r = 0.37, w = 0.24) {
   return g;
 }
 
-/* ---- the van: two cut-out photos on one body. doblo.webp is its side, standing upright; top.webp is the view from
+/* ---- the van: two cut-out photos on one body. doblo.webp is its side, standing upright, wheel.webp its
+   turning wheels; top.webp is the view from
    above, laid over the outline of the side, so that both belong together while the camera rises. ---- */
-const PHOTO = { w: 5.957, h: 2.425, x: 0.0285, y: 1.1945, rim: 0.291, rims: [[-2.044, 0.403], [1.947, 0.374]] };
+const PHOTO = { w: 5.957, h: 2.425, x: 0.0285, y: 1.1945, wheel: 0.397, wheels: [[-2.041, 0.405], [1.938, 0.388]] };
 const ABOVE = { from: -2.967, to: 2.989, half: 1.446 };
 /* half the width along the van, measured on the picture from above: the side photo bends round the corners like this */
 const HALF = [[-2.95, 0], [-2.92, 0.7], [-2.88, 0.94], [-2.8, 1.05], [-2.7, 1.09], [-2.5, 1.11], [-1.5, 1.13], [0, 1.13], [0.8, 1.1], [1.6, 1.09], [1.9, 1.09], [2.1, 1.08], [2.3, 1.03], [2.45, 0.99], [2.6, 0.91], [2.7, 0.82], [2.8, 0.71], [2.88, 0.6], [2.94, 0.47], [2.98, 0.05]], SIDE = 1.12;
@@ -59,9 +60,12 @@ function roofSheet() {
   return sheet(pos, uv);
 }
 
+/* 15 spokes stand 0.42 rad apart; less than half of it per picture always looks like turning forwards */
+const MAX_TURN = 0.15;
+
 export function makeVan(onLoad) {
   const g = new T.Group(), mats = [];
-  let waiting = 2 + PHOTO.rims.length;
+  let waiting = 2 + PHOTO.wheels.length * 2, angle = 0, last = null, blur = 0;
   const picture = (file, geo, x, y, z, order) => {
     const m = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide }), p = new T.Mesh(geo, m), img = new Image();
     m.visible = false;
@@ -74,10 +78,23 @@ export function makeVan(onLoad) {
     return p;
   };
   picture('./doblo.webp', sideSheet(), 0, 0, 0, 1);
-  const disc = new T.PlaneGeometry(PHOTO.rim * 2, PHOTO.rim * 2);
-  const rims = PHOTO.rims.map(([x, y]) => picture('./rim.webp', disc, x, y, SIDE + 0.01, 2));
-  picture('./top.webp', roofSheet(), 0, 0, 0, 3);
-  return { group: g, rims, height: PHOTO.h, fade(k) { g.visible = k > 0; for (const m of mats) m.opacity = k; } };
+  const disc = new T.PlaneGeometry(PHOTO.wheel * 2, PHOTO.wheel * 2);
+  const both = (file, order) => PHOTO.wheels.map(([x, y]) => picture(file, disc, x, y, SIDE + 0.02, order));
+  const sharp = both('./wheel.webp', 2), fast = both('./wheel-fast.webp', 3);
+  picture('./top.webp', roofSheet(), 0, 0, 0, 4);
+  return {
+    group: g, height: PHOTO.h,
+    fade(k) { g.visible = k > 0; for (const m of mats) m.opacity = k; for (const w of fast) w.material.opacity = k * blur; },
+    /** the van stands at `s` metres. A picture never turns further than MAX_TURN, or the equal spokes would seem to stand
+        still; the speed shows in the blurred wheel instead. Returns true while the blur still has to fade. */
+    roll(s) {
+      const turn = last === null ? 0 : (s - last) / PHOTO.wheel, want = Math.min(0.7, Math.max(0, (Math.abs(turn) - 0.08) / 0.3));
+      last = s; angle -= Math.max(-MAX_TURN, Math.min(MAX_TURN, turn));
+      blur = Math.max(want, blur - 0.12);
+      for (const w of [...sharp, ...fast]) w.rotation.z = angle;
+      return blur > 0;
+    },
+  };
 }
 
 export function makeForklift() {
