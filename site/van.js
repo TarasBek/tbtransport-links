@@ -1,28 +1,49 @@
-/* The things on the home page's stage: the van (real photos, from the side and from above), the forklift,
-   the pallet and the road. Units are metres; the van looks towards +x, its wheels stand on y = 0. */
+/* The things on the home page's stage: the van, the forklift, the pallet (all of them real pictures) and the road.
+   Units are metres; everything looks towards +x and stands on y = 0. The pictures are drawn in the order of `order`. */
 import * as T from './three.min.js';
 
-const DARK = 0x15191c, YELLOW = 0xffcb05;
-const mat = (color) => new T.MeshLambertMaterial({ color });
+const ADD = 2; /* three's AdditiveBlending */
+/* how far a thing is mirrored in the asphalt, and how strongly right under it */
+const MIRROR = { depth: 1.5, strength: 0.2, steps: 10 };
 
-function box(w, h, d, m, x = 0, y = 0, z = 0) {
-  const b = new T.Mesh(new T.BoxGeometry(w, h, d), m);
-  b.position.set(x, y, z);
-  return b;
+/** a picture on a sheet; `done` is called when it is there */
+function picture(file, geo, order, done, extra = {}) {
+  const m = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: false, side: T.DoubleSide, ...extra });
+  const p = new T.Mesh(geo, m), img = new Image();
+  m.visible = false; p.renderOrder = order;
+  img.onload = () => {
+    m.map = new T.CanvasTexture(img); m.map.colorSpace = T.SRGBColorSpace; m.map.anisotropy = 8; m.visible = true; m.needsUpdate = true;
+    done();
+  };
+  img.src = new URL(file, import.meta.url).href;
+  return p;
 }
-
-function wheel(r = 0.37, w = 0.24) {
-  const g = new T.Group(), tyre = new T.Mesh(new T.CylinderGeometry(r, r, w, 40), mat(0x1a1d20));
-  tyre.rotation.x = Math.PI / 2; g.add(tyre);
-  for (const s of [1, -1]) {
-    const rim = new T.Mesh(new T.CircleGeometry(r * 0.66, 36), mat(0xd4dadf));
-    rim.position.z = s * (w / 2 + 0.004); if (s < 0) rim.rotation.y = Math.PI; g.add(rim);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2, hole = new T.Mesh(new T.CircleGeometry(r * 0.15, 16), mat(0x2b3136));
-      hole.position.set(Math.cos(a) * r * 0.42, Math.sin(a) * r * 0.42, s * (w / 2 + 0.008));
-      if (s < 0) hole.rotation.y = Math.PI; g.add(hole);
-    }
+/** the same picture upside down below the ground, fading out: wet-looking asphalt. (x, y) is the middle of the picture */
+function mirrored(file, w, h, x, y, done) {
+  const pos = [], uv = [], col = [];
+  for (let i = 0; i <= MIRROR.steps; i++) {
+    const up = (MIRROR.depth * i) / MIRROR.steps, c = MIRROR.strength * (1 - i / MIRROR.steps) ** 2, t = (up - y) / h + 0.5;
+    pos.push(x - w / 2, -up, 0, x + w / 2, -up, 0); uv.push(0, t, 1, t); col.push(c, c, c, c, c, c);
   }
+  const g = sheet(pos, uv);
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  return picture(file, g, 1, done, { blending: ADD, vertexColors: true });
+}
+/** a soft black spot, w × h metres */
+function shadow(w, h, dark, order) {
+  const cv = document.createElement('canvas'), c = cv.getContext('2d'), n = 128;
+  cv.width = cv.height = n;
+  const px = c.createImageData(n, n), edge = (k) => { const q = Math.min(1, Math.max(0, (1 - Math.abs(k * 2 - 1)) * 3.2)); return q * q * (3 - 2 * q); };
+  for (let i = 0; i < n * n; i++) px.data[i * 4 + 3] = 255 * edge((i % n) / (n - 1)) * edge(Math.floor(i / n) / (n - 1));
+  c.putImageData(px, 0, 0);
+  const s = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: new T.CanvasTexture(cv), transparent: true, opacity: dark, depthWrite: false, depthTest: false }));
+  s.renderOrder = order;
+  return s;
+}
+function sheet(pos, uv) {
+  const idx = [], g = new T.BufferGeometry();
+  for (let a = 2; a < pos.length / 3; a += 2) idx.push(a - 2, a - 1, a, a, a - 1, a + 1);
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
   return g;
 }
 
@@ -36,12 +57,6 @@ const HALF = [[-2.95, 0], [-2.92, 0.7], [-2.88, 0.94], [-2.8, 1.05], [-2.7, 1.09
 /* height of the outline along the van, measured on the photo */
 const OUTLINE = [[-2.95, 0.5], [-2.9, 0.66], [-2.86, 0.88], [-2.8, 1.06], [-2.74, 1.85], [-2.68, 2.31], [-2.6, 2.35], [-2.4, 2.35], [-1.8, 2.36], [-1.1, 2.35], [-0.5, 2.34], [0, 2.3], [0.3, 2.27], [0.5, 2.23], [0.7, 2.15], [0.85, 2.05], [1, 1.93], [1.2, 1.78], [1.4, 1.61], [1.6, 1.45], [1.75, 1.41], [1.9, 1.39], [2.1, 1.36], [2.3, 1.33], [2.5, 1.28], [2.65, 1.23], [2.75, 1.17], [2.83, 1.07], [2.9, 0.81], [2.96, 0.72]];
 
-function sheet(pos, uv) {
-  const idx = [], g = new T.BufferGeometry();
-  for (let a = 2; a < pos.length / 3; a += 2) idx.push(a - 2, a - 1, a, a, a - 1, a + 1);
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
-  return g;
-}
 function sideSheet() {
   const pos = [], uv = [], left = PHOTO.x - PHOTO.w / 2, low = PHOTO.y - PHOTO.h / 2;
   for (const [x, z] of [[left, HALF[0][1]], ...HALF, [left + PHOTO.w, HALF[HALF.length - 1][1]]]) {
@@ -64,27 +79,29 @@ function roofSheet() {
 const MAX_TURN = 0.15;
 
 export function makeVan(onLoad) {
-  const g = new T.Group(), mats = [];
-  let waiting = 2 + PHOTO.wheels.length * 2, angle = 0, last = null, blur = 0;
-  const picture = (file, geo, x, y, z, order) => {
-    const m = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide }), p = new T.Mesh(geo, m), img = new Image();
-    m.visible = false;
-    img.onload = () => {
-      m.map = new T.CanvasTexture(img); m.map.colorSpace = T.SRGBColorSpace; m.map.anisotropy = 8; m.visible = true; m.needsUpdate = true;
-      waiting -= 1; if (!waiting) onLoad();
-    };
-    img.src = new URL(file, import.meta.url).href;
-    p.position.set(x, y, z); p.renderOrder = order; g.add(p); mats.push(m);
-    return p;
-  };
-  picture('./doblo.webp', sideSheet(), 0, 0, 0, 1);
+  const g = new T.Group(), body = [], glow = [], dark = [];
+  let waiting = 3 + PHOTO.wheels.length * 2, angle = 0, last = null, blur = 0;
+  const done = () => { waiting -= 1; if (!waiting) onLoad(); };
+  const add = (list, p, x = 0, y = 0, z = 0) => { p.position.set(x, y, z); g.add(p); list.push(p); return p; };
+  const under = add(dark, shadow(7, 3.3, 0.75, 0.5), 0, 0.01, 0); under.rotation.x = -Math.PI / 2;
+  add(dark, shadow(6.2, 0.3, 0.9, 0.6), 0, -0.155, 2);
+  add(glow, mirrored('./doblo.webp', PHOTO.w, PHOTO.h, PHOTO.x, PHOTO.y, done), 0, 0, 2);
+  add(body, picture('./doblo.webp', sideSheet(), 11, done));
   const disc = new T.PlaneGeometry(PHOTO.wheel * 2, PHOTO.wheel * 2);
-  const both = (file, order) => PHOTO.wheels.map(([x, y]) => picture(file, disc, x, y, SIDE + 0.02, order));
-  const sharp = both('./wheel.webp', 2), fast = both('./wheel-fast.webp', 3);
-  picture('./top.webp', roofSheet(), 0, 0, 0, 4);
+  const both = (file, order) => PHOTO.wheels.map(([x, y]) => add(body, picture(file, disc, order, done), x, y, SIDE + 0.02));
+  const sharp = both('./wheel.webp', 12), fast = both('./wheel-fast.webp', 13);
+  add(body, picture('./top.webp', roofSheet(), 14, done));
   return {
     group: g, height: PHOTO.h,
-    fade(k) { g.visible = k > 0; for (const m of mats) m.opacity = k; for (const w of fast) w.material.opacity = k * blur; },
+    /** k: how much of the van is seen; ground: is there a road under it (0…1); side: is it seen from the side (0…1);
+        mirror: weaker while texts stand on the road */
+    fade(k, ground, side, mirror = 1) {
+      g.visible = k > 0;
+      for (const p of body) p.material.opacity = k;
+      for (const w of fast) w.material.opacity = k * blur;
+      for (const p of glow) p.material.opacity = ground * side * mirror;
+      dark[0].material.opacity = 0.75 * ground * (1 - side); dark[1].material.opacity = 0.9 * ground * side;
+    },
     /** the van stands at `s` metres. A picture never turns further than MAX_TURN, or the equal spokes would seem to stand
         still; the speed shows in the blurred wheel instead. Returns true while the blur still has to fade. */
     roll(s) {
@@ -97,48 +114,60 @@ export function makeVan(onLoad) {
   };
 }
 
-export function makeForklift() {
-  const g = new T.Group(), y = mat(YELLOW), d = mat(DARK), steel = mat(0x4a545c);
-  g.add(box(1.25, 0.55, 1.05, y, -0.35, 0.62), box(0.45, 0.85, 1.08, d, -1.05, 0.72), box(0.5, 0.12, 0.6, d, -0.45, 1.0), box(0.12, 0.55, 0.56, d, -0.74, 1.28));
-  const post = (x0, y0, x1, y1) => {
-    const l = Math.hypot(x1 - x0, y1 - y0);
-    for (const z of [-0.48, 0.48]) { const p = box(0.06, l, 0.06, d, (x0 + x1) / 2, (y0 + y1) / 2, z); p.rotation.z = -Math.atan2(x1 - x0, y1 - y0); g.add(p); }
+/* ---- the forklift: a photo; its forks and wheels are own pictures. Measured in pixels of the photo ---- */
+const LIFT = { m: 0.0021, heel: 1455, ground: 1077, body: [0, 0, 1420, 1095], forks: [1340, 400, 1950, 1095], wheels: [['front', 1219.3, 905.3, 172], ['rear', 284, 940, 141]] };
+export function makeForklift(done) {
+  const g = new T.Group(), forks = new T.Group();
+  const X = (px) => (px - LIFT.heel) * LIFT.m + 0.55, Y = (px) => (LIFT.ground - px) * LIFT.m;
+  const part = (file, [x0, y0, x1, y1], order, to) => {
+    const w = (x1 - x0) * LIFT.m, h = (y1 - y0) * LIFT.m, x = (X(x0) + X(x1)) / 2, y = (Y(y0) + Y(y1)) / 2;
+    const p = picture(file, new T.PlaneGeometry(w, h), order, done); p.position.set(x, y, 0); to.add(p);
+    if (to === g) { const q = mirrored(file, w, h, x, y, done); q.position.z = 2; g.add(q); }
   };
-  post(-1.0, 1.1, -0.85, 2.1); post(0.22, 0.85, 0.0, 2.1);
-  g.add(box(1.0, 0.06, 1.05, d, -0.42, 2.12));
-  post(-0.05, 0.9, -0.2, 1.3);
-  for (const z of [-0.36, 0.36]) g.add(box(0.1, 2.25, 0.09, steel, 0.42, 1.2, z));
-  const wheels = [];
-  for (const [x, r] of [[0.15, 0.32], [-0.95, 0.27]]) for (const s of [1, -1]) { const w = wheel(r, 0.2); w.position.set(x, r, s * 0.5); g.add(w); wheels.push(w); }
-  const forks = new T.Group();
-  forks.add(box(0.06, 0.6, 0.95, d, 0.51, 0.34));
-  for (const z of [-0.3, 0.3]) forks.add(box(1.15, 0.045, 0.11, steel, 1.1, 0.06, z));
-  g.add(forks);
+  part('./forks.webp', LIFT.forks, 5, forks); part('./forklift.webp', LIFT.body, 7, g); g.add(forks);
+  const wheels = LIFT.wheels.map(([name, x, y, r]) => {
+    const w = picture(`./forklift-${name}.webp`, new T.PlaneGeometry(2 * r * LIFT.m, 2 * r * LIFT.m), 8, done);
+    w.position.set(X(x), Y(y), 0); g.add(w);
+    return { roll(s) { w.rotation.z = -s / (r * LIFT.m); } };
+  });
+  const s = shadow(3.3, 0.26, 0.9, 0.6); s.position.set(-1.05, -0.135, 2); g.add(s);
   return { group: g, forks, wheels };
 }
 
-export function makePallet() {
-  const g = new T.Group(), wood = mat(0xc08a4c), card = mat(0xd9ae74), card2 = mat(0xcb9c60), tape = mat(0xefd3a4);
-  g.add(box(1.2, 0.025, 0.8, wood, 0, 0.13));
-  for (const x of [-0.54, 0, 0.54]) g.add(box(0.12, 0.1, 0.8, wood, x, 0.07));
-  g.add(box(1.2, 0.02, 0.8, wood, 0, 0.01));
-  const carton = (x, y, w, h, m) => g.add(box(w, h, 0.76, m, x, y + h / 2), box(0.07, h + 0.004, 0.765, tape, x, y + h / 2));
-  carton(-0.29, 0.145, 0.57, 0.5, card); carton(0.29, 0.145, 0.57, 0.5, card2);
-  carton(-0.29, 0.65, 0.57, 0.42, card2); carton(0.29, 0.65, 0.57, 0.42, new T.MeshLambertMaterial({ color: 0x00509d }));
+export function makePallet(done) {
+  const w = 1.26, h = (w * 571) / 722, g = new T.Group(), p = picture('./pallet.webp', new T.PlaneGeometry(w, h), 6, done);
+  p.position.y = h / 2; g.add(p);
   return g;
 }
 
 /* ---- the road: a straight piece with a deep front (from the side it is the whole ground), a bend, a long straight ---- */
 export const ROAD = { half: 1.8, r: 8 };
+const ASPHALT = 0x15181b, LINE = { at: 1.5, w: 0.07 };
+/** a strip of the road between `a` and `b` metres left of its middle: the bend and the long straight after it */
+function strip(a, b, material) {
+  const s = new T.Shape(), far = 30000, r = ROAD.r;
+  s.moveTo(0, b); s.absarc(0, -r, r + b, Math.PI / 2, 0, true); s.lineTo(r + b, -far); s.lineTo(r + a, -far);
+  s.lineTo(r + a, -r); s.absarc(0, -r, r + a, 0, Math.PI / 2, false); s.lineTo(0, b);
+  const m = new T.Mesh(new T.ShapeGeometry(s, 48), material);
+  m.rotation.x = -Math.PI / 2;
+  return m;
+}
 export function makeRoad(bendAt) {
-  const g = new T.Group(), black = new T.MeshBasicMaterial({ color: 0x000000, side: T.DoubleSide });
-  const back = 400, deep = 60, h = ROAD.half, r = ROAD.r;
-  g.add(box(bendAt + back, deep, h * 2, black, (bendAt - back) / 2, -deep / 2, 0));
-  const s = new T.Shape(), far = 30000;
-  s.moveTo(0, h); s.absarc(0, -r, r + h, Math.PI / 2, 0, true); s.lineTo(r + h, -far); s.lineTo(r - h, -far);
-  s.lineTo(r - h, -r); s.absarc(0, -r, r - h, 0, Math.PI / 2, false); s.lineTo(0, h);
-  const bend = new T.Mesh(new T.ShapeGeometry(s, 48), black);
-  bend.rotation.x = -Math.PI / 2; bend.position.set(bendAt, -0.001, 0); g.add(bend);
+  const g = new T.Group(), black = new T.MeshBasicMaterial({ color: ASPHALT, side: T.DoubleSide }), white = new T.MeshBasicMaterial({ color: 0x8b9298, side: T.DoubleSide });
+  const back = 400, deep = 60, h = ROAD.half, long = bendAt + back, mid = (bendAt - back) / 2;
+  const ground = new T.Mesh(new T.BoxGeometry(long, deep, h * 2), black); ground.position.set(mid, -deep / 2, 0); g.add(ground);
+  const bend = strip(-h, h, black); bend.position.set(bendAt, -0.001, 0); g.add(bend);
+  for (const at of [-LINE.at, LINE.at]) {
+    const curve = strip(at - LINE.w / 2, at + LINE.w / 2, white); curve.position.set(bendAt, 0.004, 0);
+    const line = new T.Mesh(new T.PlaneGeometry(long, LINE.w), white); line.rotation.x = -Math.PI / 2; line.position.set(mid, 0.004, -at);
+    g.add(curve, line);
+  }
+  /* the front of the ground: a little light on the edge, darker further down */
+  const pos = [], col = [];
+  for (const [y, c] of [[0, 0.075], [-0.05, 0.026], [-2.2, 0.0095], [-60, 0.0065]]) { pos.push(mid - long / 2, y, h + 0.01, mid + long / 2, y, h + 0.01); col.push(c, c * 1.06, c * 1.14, c, c * 1.06, c * 1.14); }
+  const front = sheet(pos, new Array((pos.length / 3) * 2).fill(0));
+  front.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  g.add(new T.Mesh(front, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })));
   return g;
 }
 /** where the van is after s metres: along x, round the bend, then towards the viewer (+z) */

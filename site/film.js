@@ -23,10 +23,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function start(renderer) {
   document.documentElement.classList.add('on');
   const scene = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 600);
-  const van = makeVan(() => ask()), lift = makeForklift(), pallet = makePallet();
+  const van = makeVan(() => ask()), lift = makeForklift(() => ask()), pallet = makePallet(() => ask());
   let road = null, bendAt = 0, V = null, first = 0;
-  const sun = new T.DirectionalLight(0xffffff, 2.1); sun.position.set(-0.25, 1, 0.75);
-  scene.add(new T.HemisphereLight(0xffffff, 0xb9c4cd, 2.0), sun, van.group, lift.group, pallet);
+  scene.add(van.group, lift.group, pallet);
   const mapCtx = $('#map').getContext('2d');
 
   /* sizes: measured once per width, so the phone's address bar does not make the film jump */
@@ -74,10 +73,10 @@ function start(renderer) {
 
   function loading(t, intro) {
     const up = soft(seg(t, 0.08, 0.35)), go = soft(seg(t, 0.35, 0.78)), down = soft(seg(t, 0.78, 0.88)), away = soft(seg(t, 0.88, 1.3));
-    const x = -6.35 - 5 * (1 - intro) + 2.35 * go - 4 * away, y = mix(0.12, 0.72, up) - 0.08 * down;
+    const x = -6.35 - 5 * (1 - intro) + 2.35 * go - 4 * away, y = 0.62 * up - 0.06 * down;
     lift.group.position.x = x; lift.forks.position.y = y;
-    lift.wheels.forEach((w) => { w.rotation.z = -x * 3; });
-    pallet.position.set(away > 0 ? mix(-2.8, -2.05, soft(seg(t, 0.88, 1.05))) : x + 1.18 + 0.02, y + 0.08, 0);
+    lift.wheels.forEach((w) => w.roll(x));
+    pallet.position.set(away > 0 ? mix(-2.8, -2.05, soft(seg(t, 0.88, 1.05))) : x + 1.24, away > 0 ? 0.62 : y + 0.06, 0);
     pallet.visible = t < 1.2; lift.group.visible = t < 2.2;
   }
 
@@ -108,14 +107,14 @@ function start(renderer) {
     if (wiping) {
       /* the last part of the page comes up, and the van drives in on its upper edge */
       const x = (mix(-0.35, V.tall ? 0.5 : 0.7, soft(seg(t, WIPE, WIPE + 0.8))) * w) / V.hero;
-      van.group.position.set(x, 0, 0); rolling = van.roll(x); van.fade(1);
+      van.group.position.set(x, 0, 0); rolling = van.roll(x); van.fade(1, 0, 1);
       lift.group.visible = pallet.visible = false;
       look(0, 0, 0, 0, 0, (WIPE + 1 - t) * h, V.hero);
     } else {
       const p = onRoad(s, bendAt);
       van.group.position.set(p.x, 0, p.z); van.group.rotation.y = -p.turn;
       const q = Math.max(1, SMALL / LENGTH / k);
-      van.group.scale.set(q, 1, q); rolling = van.roll(s); van.fade(seg(k * 1000, 1, 2));
+      van.group.scale.set(q, 1, q); rolling = van.roll(s); van.fade(seg(k * 1000, 1, 2), seg(k, 4, 12), 1 - seg(tilt, 0.02, 0.4), 1 - 0.65 * soft(seg(t, 1.2, 1.7)));
       loading(t, soft(seg(now - first, 0, 1100)));
       look(p.x, 0, p.z, tilt, sx, sy, k);
     }
